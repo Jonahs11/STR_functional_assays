@@ -1,0 +1,5 @@
+{
+    "assay_term_name": "ATAC-seq",
+    "file_format_type": "narrowPeak",
+    "out_dir": "/expanse/projects/gymreklab/jsilverman/15_STR_functional_genomics/data/ENCODE/ATAC"
+}
