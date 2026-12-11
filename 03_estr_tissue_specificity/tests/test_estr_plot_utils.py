@@ -48,6 +48,13 @@ def test_unknown_motif_size_errors():
         epu.pool_motifs(make_counts(), motif_sizes=[7])
 
 
+def test_fit_residuals_rejects_constant_value():
+    # e.g. hits / eSTRs in the plain-eSTRs run, where hits == eSTRs for every tissue
+    d = pl.DataFrame({"value": [1.0, 1.0, 1.0], "donors": [100.0, 200.0, 300.0]})
+    with pytest.raises(ValueError, match="constant"):
+        epu.fit_residuals(d, "value", ["donors"])
+
+
 def test_fit_residuals_recovers_exact_linear_relation():
     d = pl.DataFrame({"value": [3.0, 5.0, 7.0, 9.0], "donors": [1.0, 2.0, 3.0, 4.0]})
     out, r2 = epu.fit_residuals(d, "value", ["donors"])

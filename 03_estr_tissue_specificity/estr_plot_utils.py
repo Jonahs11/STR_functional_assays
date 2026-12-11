@@ -110,6 +110,10 @@ def _with_ratio(df, column, divisor_column, out_name):
 def fit_residuals(df, value_col, regression_vars):
     """OLS of value_col on regression_vars (with intercept); adds fitted and residual columns, returns R^2."""
     y = df[value_col].to_numpy().astype(float)
+    if np.allclose(y, y[0]):
+        raise ValueError(
+            f"'{value_col}' is constant ({y[0]:g}) across tissues, so there is nothing to regress. "
+            "This happens e.g. for hits / eSTRs in a run whose criterion is plain eSTRs (hits == eSTRs).")
     X = np.column_stack([np.ones(len(df))] + [df[v].to_numpy().astype(float) for v in regression_vars])
     coef, *_ = np.linalg.lstsq(X, y, rcond=None)
     fitted = X @ coef
@@ -282,7 +286,11 @@ def plot_bar_by_tissue(run_dir, plot_var, regression_vars=(), motif_sizes=None, 
     for group in groups:
         d = data.filter(pl.col("motif_group") == group)
         if regression_vars:
-            d, r2 = fit_residuals(d, "value", regression_vars)
+            try:
+                d, r2 = fit_residuals(d, "value", regression_vars)
+            except ValueError as e:
+                raise ValueError(f"{_label(plot_var, divisor_column)} ({_motif_title(group)}) in "
+                                 f"{run_id_of(run_dir)}: {e}") from None
             d = d.with_columns(pl.lit(r2).alias("r2"))
         panels.append(d)
     data = pl.concat(panels, how="vertical_relaxed")
