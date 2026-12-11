@@ -38,11 +38,6 @@ GRID = "#e4e3df"
 LEADER = "#9a9893"
 MARKER_R_PX = 5.5
 
-STYLE = {
-    "font.size": 10, "axes.edgecolor": GRID, "axes.labelcolor": TEXT_2,
-    "xtick.color": TEXT_2, "ytick.color": TEXT_2, "axes.titlecolor": TEXT,
-    "figure.facecolor": SURFACE, "axes.facecolor": SURFACE, "savefig.facecolor": SURFACE,
-}
 
 
 # ----------------------------------------------------------------------------
@@ -215,6 +210,24 @@ def _groups(data):
     return sorted(data["motif_group"].unique().to_list(), key=lambda g: (len(g), g))
 
 
+def _new_figure(n_panels, panel_size):
+    """Styled figure with one row of panels. Styling is applied to the objects directly: wrapping figure
+    creation in plt.rc_context would restore rcParams['interactive'] on exit, which in a fresh Jupyter
+    kernel switches inline display off for every later figure."""
+    fig, axes = plt.subplots(1, n_panels, figsize=(panel_size[0] * n_panels, panel_size[1]),
+                             constrained_layout=True, squeeze=False)
+    fig.set_facecolor(SURFACE)
+    for ax in axes[0]:
+        ax.set_facecolor(SURFACE)
+        for spine in ax.spines.values():
+            spine.set_color(GRID)
+        ax.tick_params(colors=TEXT_2)
+        ax.xaxis.label.set_color(TEXT_2)
+        ax.yaxis.label.set_color(TEXT_2)
+        ax.title.set_color(TEXT)
+    return fig, axes[0]
+
+
 def _style_axes(ax, grid_axis="both"):
     ax.grid(True, axis=grid_axis, color=GRID, lw=1)
     ax.set_axisbelow(True)
@@ -241,30 +254,29 @@ def plot_scatter_by_tissue(run_dir, x, y, motif_sizes=None, facet=False, divisor
             .select("tissue", "motif_group", "x", "y").drop_nulls().sort("motif_group", "tissue"))
     groups = _groups(data)
 
-    with plt.rc_context(STYLE):
-        fig, axes = plt.subplots(1, len(groups), figsize=(7 * len(groups), 7),
-                                 constrained_layout=True, squeeze=False)
-        for ax, group in zip(axes[0], groups):
-            d = data.filter(pl.col("motif_group") == group)
-            xs, ys = d["x"].to_numpy(), d["y"].to_numpy()
-            _style_axes(ax)
-            ax.scatter(xs, ys, s=(2 * MARKER_R_PX) ** 2, color=SERIES, edgecolor=SURFACE, linewidth=2, zorder=3)
-            xpad, ypad = np.ptp(xs) * 0.22 or 1, np.ptp(ys) * 0.28 or 1
-            ax.set_xlim(xs.min() - xpad, xs.max() + xpad)
-            ax.set_ylim(max(0, ys.min() - ypad), ys.max() + ypad)
-            if divisor_column is not None:
-                ax.yaxis.set_major_formatter(PercentFormatter(1.0, decimals=1))
-            ax.set_xlabel(x)
-            ax.set_ylabel(_label(y, divisor_column))
-            r = np.corrcoef(xs, ys)[0, 1] if len(xs) > 2 else float("nan")
-            ax.set_title(f"{_motif_title(group)}  ·  Pearson r = {r:.2f}", loc="left", fontsize=11)
-        fig.suptitle(title or f"{_label(y, divisor_column)} vs {x}  ·  {run_id_of(run_dir)}",
-                     x=0.01, ha="left", fontsize=13, color=TEXT)
-        fig.canvas.draw()
-        for ax, group in zip(axes[0], groups):
-            d = data.filter(pl.col("motif_group") == group)
-            place_labels(ax, d["x"].to_numpy(), d["y"].to_numpy(), d["tissue"].to_list())
-        _save(fig, save_path)
+    fig, axes = _new_figure(len(groups), (7, 7))
+    for ax, group in zip(axes, groups):
+        d = data.filter(pl.col("motif_group") == group)
+        xs, ys = d["x"].to_numpy(), d["y"].to_numpy()
+        _style_axes(ax)
+        ax.scatter(xs, ys, s=(2 * MARKER_R_PX) ** 2, color=SERIES, edgecolor=SURFACE, linewidth=2, zorder=3)
+        xpad, ypad = np.ptp(xs) * 0.22 or 1, np.ptp(ys) * 0.28 or 1
+        ax.set_xlim(xs.min() - xpad, xs.max() + xpad)
+        ax.set_ylim(max(0, ys.min() - ypad), ys.max() + ypad)
+        if divisor_column is not None:
+            ax.yaxis.set_major_formatter(PercentFormatter(1.0))
+        ax.set_xlabel(x)
+        ax.set_ylabel(_label(y, divisor_column))
+        r = np.corrcoef(xs, ys)[0, 1] if len(xs) > 2 else float("nan")
+        ax.set_title(f"{_motif_title(group)}  ·  Pearson r = {r:.2f}", loc="left", fontsize=11)
+    fig.suptitle(title or f"{_label(y, divisor_column)} vs {x}  ·  {run_id_of(run_dir)}",
+                 x=0.01, ha="left", fontsize=13, color=TEXT)
+    fig.canvas.draw()
+    for ax, group in zip(axes, groups):
+        d = data.filter(pl.col("motif_group") == group)
+        place_labels(ax, d["x"].to_numpy(), d["y"].to_numpy(), d["tissue"].to_list())
+    _save(fig, save_path)
+    fig.show()
     return fig, data
 
 
@@ -297,31 +309,30 @@ def plot_bar_by_tissue(run_dir, plot_var, regression_vars=(), motif_sizes=None, 
     bar_col = "residual" if regression_vars else "value"
     value_label = _label(plot_var, divisor_column)
 
-    with plt.rc_context({**STYLE, "ytick.color": TEXT}):
-        fig, axes = plt.subplots(1, len(groups), figsize=(7.5 * len(groups), 6.5),
-                                 constrained_layout=True, squeeze=False)
-        for ax, group, d in zip(axes[0], groups, panels):
-            d = d.sort(bar_col)
-            vals = d[bar_col].to_numpy()
-            if regression_vars:
-                ax.barh(d["tissue"].to_list(), vals, height=0.65, color=np.where(vals >= 0, ABOVE, BELOW))
-                ax.axvline(0, color=LEADER, lw=1)
-                lim = np.abs(vals).max() * 1.1
-                ax.set_xlim(-lim, lim)
-                ax.set_xlabel(f"Residual of {value_label}   ← below trend  |  above trend →")
-                sub = f"regressed on {' + '.join(regression_vars)}  ·  R² = {d['r2'][0]:.2f}"
-            else:
-                ax.barh(d["tissue"].to_list(), vals, height=0.65, color=SERIES)
-                ax.set_xlabel(value_label)
-                sub = ""
-            if divisor_column is not None:
-                ax.xaxis.set_major_formatter(PercentFormatter(1.0, decimals=1))
-            _style_axes(ax, grid_axis="x")
-            ax.spines["left"].set_visible(False)
-            ax.tick_params(axis="y", length=0)
-            ax.set_ylim(-0.6, len(d) - 0.4)
-            ax.set_title(f"{_motif_title(group)}" + (f"\n{sub}" if sub else ""), loc="left", fontsize=10.5)
-        fig.suptitle(title or f"{value_label}  ·  {run_id_of(run_dir)}", x=0.01, ha="left",
-                     fontsize=12, color=TEXT)
-        _save(fig, save_path)
+    fig, axes = _new_figure(len(groups), (7.5, 6.5))
+    for ax, group, d in zip(axes, groups, panels):
+        d = d.sort(bar_col)
+        vals = d[bar_col].to_numpy()
+        if regression_vars:
+            ax.barh(d["tissue"].to_list(), vals, height=0.65, color=np.where(vals >= 0, ABOVE, BELOW))
+            ax.axvline(0, color=LEADER, lw=1)
+            lim = np.abs(vals).max() * 1.1
+            ax.set_xlim(-lim, lim)
+            ax.set_xlabel(f"Residual of {value_label}   ← below trend  |  above trend →")
+            sub = f"regressed on {' + '.join(regression_vars)}  ·  R² = {d['r2'][0]:.2f}"
+        else:
+            ax.barh(d["tissue"].to_list(), vals, height=0.65, color=SERIES)
+            ax.set_xlabel(value_label)
+            sub = ""
+        if divisor_column is not None:
+            ax.xaxis.set_major_formatter(PercentFormatter(1.0))
+        _style_axes(ax, grid_axis="x")
+        ax.spines["left"].set_visible(False)
+        ax.tick_params(axis="y", length=0, labelcolor=TEXT)
+        ax.set_ylim(-0.6, len(d) - 0.4)
+        ax.set_title(f"{_motif_title(group)}" + (f"\n{sub}" if sub else ""), loc="left", fontsize=10.5)
+    fig.suptitle(title or f"{value_label}  ·  {run_id_of(run_dir)}", x=0.01, ha="left",
+                 fontsize=12, color=TEXT)
+    _save(fig, save_path)
+    fig.show()
     return fig, data
